@@ -37,21 +37,24 @@ section{margin-top:14px;display:grid;gap:10px}
 <body>
 <main>
 <h1>Stock 128</h1>
-<nav><button id="tScan" aria-pressed="true">Escanear</button><button id="tProd" aria-pressed="false">Productos</button><button id="tHist" aria-pressed="false">Historial</button></nav>
+<nav><button id="tScan" aria-pressed="true">Escanear</button><button id="tProd" aria-pressed="false">Productos</button><button id="tHist" aria-pressed="false">Historial</button><button id="tCaja" aria-pressed="false">Caja</button></nav>
 
 <section id="vender">
 <div class="row" id="modos"><button data-m="venta" aria-pressed="true">Vender</button><button data-m="ingreso" aria-pressed="false">Ingresar stock</button><button data-m="consulta" aria-pressed="false">Consultar</button></div>
-<div id="msg" role="status">Cargando…</div>
+<div id="msg" role="status">Cargando… (versión 4)</div>
 <button class="pri" id="cam">Abrir cámara</button>
 <div id="reader"></div>
+<div class="item" id="ajuste" hidden>
+<b id="ajNom"></b>
+<input id="cant" type="number" min="1" step="1" inputmode="numeric" aria-label="Cantidad">
+<div class="row"><button class="pri" id="sumar">Agregar stock</button><button id="restar">Quitar stock</button></div>
+</div>
 <div class="item" id="carrito" hidden>
 <div id="items"></div>
 <b id="total"></b>
 <div class="row"><button class="pri" data-pago="efectivo">Cobrar en efectivo</button><button class="pri" data-pago="transferencia">Cobrar por transferencia</button></div>
 <button id="vaciar">Vaciar carrito</button>
 </div>
-<label class="file">Sacar foto del código<input id="foto" type="file" accept="image/*" capture="environment" hidden></label>
-<label class="file">Elegir foto de la galería o archivos<input id="arch" type="file" accept="image/*" hidden></label>
 <input id="manual" placeholder="Código o lector USB/Bluetooth + Enter" autocomplete="off">
 <button id="undo" hidden>Deshacer último</button>
 <div id="resumen"></div>
@@ -70,12 +73,23 @@ section{margin-top:14px;display:grid;gap:10px}
 <div id="lista" style="display:grid;gap:8px"></div>
 </section>
 
+<section id="caja" hidden>
+<div class="item"><b id="cajaEstado"></b><div id="cajaRes"></div>
+<input id="fondo" type="number" min="0" inputmode="numeric" placeholder="Efectivo inicial en caja">
+<button class="pri" id="cajaBtn"></button></div>
+<div id="cierres" style="display:grid;gap:8px"></div>
+</section>
+
 <section id="hist" hidden>
-<select id="filtro" style="font:inherit;padding:11px"><option value="">Todos los movimientos</option><option value="venta">Ventas</option><option value="ingreso">Ingresos</option><option value="cancelación">Cancelaciones</option><option value="ajuste">Altas y ajustes</option></select>
+<select id="filtro" style="font:inherit;padding:11px"><option value="">Todos los movimientos</option><option value="venta">Ventas</option><option value="ingreso">Ingresos</option><option value="retiro">Retiros</option><option value="cancelación">Cancelaciones</option><option value="ajuste">Altas y ajustes</option></select>
 <div class="row tools"><button id="csvH">Exportar historial CSV</button></div>
 <div id="movs" style="display:grid;gap:8px"></div>
 </section>
 </main>
+<script>
+addEventListener("error",e=>{const m=document.getElementById("msg");m.textContent="Error (v4): "+(e.message||"no se pudo cargar un archivo")+" · línea "+(e.lineno||"?");m.className="bad"});
+addEventListener("unhandledrejection",e=>{const m=document.getElementById("msg");m.textContent="Error (v4): "+e.reason;m.className="bad"});
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.5/JsBarcode.all.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script>
@@ -103,20 +117,27 @@ async function handle(c){
   const info=q=>p.nombre+" · stock "+q.stock+" · $"+q.precio;
   if(mode=="consulta")return say(info(p));
   if(mode=="venta"){if(add(c)){say("Agregado: "+p.nombre+" · $"+p.precio);navigator.vibrate&&navigator.vibrate(80)}return}
-  const q=structuredClone(p);q.ventas=q.ventas||{};q.stock++;
-  if(await save(c,q)){
-    last=[await log(c,q,mode,1)];$("undo").textContent="Deshacer último ingreso";$("undo").hidden=false;
-    say("Ingresado: "+info(q));
-    navigator.vibrate&&navigator.vibrate(80);
+  elegido=c;$("ajNom").textContent=info(p);$("cant").value=1;$("ajuste").hidden=false;say("Indicá la cantidad y tocá Agregar o Quitar.");
+}
+let elegido=null;
+async function ajustar(signo){
+  const p=P[elegido],n=Number($("cant").value);
+  if(!p)return;
+  if(!Number.isInteger(n)||n<1)return say("Ingresá una cantidad entera mayor a cero.",true);
+  if(signo<0&&n>p.stock)return say("Solo hay "+p.stock+" en stock.",true);
+  const q=structuredClone(p);q.stock+=signo*n;
+  if(await save(elegido,q)){
+    last=[await log(elegido,q,signo>0?"ingreso":"retiro",signo*n)];
+    $("undo").textContent="Deshacer último movimiento";$("undo").hidden=false;$("ajuste").hidden=true;
+    say((signo>0?"Agregado: ":"Quitado: ")+n+" · "+q.nombre+" · stock "+q.stock);
   }
 }
+$("sumar").onclick=()=>queue=queue.then(()=>ajustar(1));
+$("restar").onclick=()=>queue=queue.then(()=>ajustar(-1));
 let M={};
 async function putMov(id,m){
-  try{
-    if(db)await db.doc("movimientos/"+id).set(m);
-    else localStorage.setItem("stock128mov",JSON.stringify({...M,[id]:m}));
-    M[id]=m;renderH();
-  }catch(e){say("El stock cambió, pero no se guardó en el historial.",true)}
+  try{localStorage.setItem("stock128mov",JSON.stringify({...M,[id]:m}));M[id]=m;renderH()}
+  catch(e){say("El stock cambió, pero no se guardó en el historial.",true)}
 }
 let cart={};
 try{cart=JSON.parse(localStorage.getItem("stock128cart"))||{}}catch(e){}
@@ -138,6 +159,7 @@ function drawCart(){
   $("carrito").hidden=!rows.length;
 }
 function cobrar(pago){
+  if(!caja.abierta)return say("La caja está cerrada. Abrila en la pestaña Caja.",true);
   const np=structuredClone(P),nm={...M},ids=[],t=Date.now(),d=day();let total=0;
   for(const[c,n]of Object.entries(cart)){
     const p=np[c];if(!p)continue;
@@ -154,12 +176,36 @@ function cobrar(pago){
   $("undo").textContent="Cancelar último cobro";$("undo").hidden=false;
   say("Cobrado $"+total.toLocaleString("es-AR")+" en "+pago+".");
 }
-function resumen(){
-  const s={efectivo:0,transferencia:0,otro:0};
-  for(const m of Object.values(M))if(m.tipo=="venta"&&!m.anulado&&new Date(m.t).toLocaleDateString("sv")==day())s[m.pago||"otro"]+=-m.cant*m.precio;
-  const f=v=>"$"+v.toLocaleString("es-AR");
-  $("resumen").textContent="Hoy: "+f(s.efectivo+s.transferencia+s.otro)+" · efectivo "+f(s.efectivo)+" · transferencia "+f(s.transferencia)+(s.otro?" · sin especificar "+f(s.otro):"");
+let caja={abierta:true,desde:new Date().setHours(0,0,0,0),fondo:0,cierres:[]};
+try{caja=JSON.parse(localStorage.getItem("stock128caja"))||caja}catch(e){}
+function guardarCaja(c){
+  try{localStorage.setItem("stock128caja",JSON.stringify(c));caja=c;resumen();return true}
+  catch(e){alert("No se pudo guardar la caja.");return false}
 }
+function totales(){
+  const s={efectivo:0,transferencia:0,otro:0};
+  if(caja.abierta)for(const m of Object.values(M))if(m.tipo=="venta"&&!m.anulado&&m.t>=caja.desde)s[m.pago||"otro"]+=-m.cant*m.precio;
+  return s;
+}
+const lineas=(s,fondo)=>["Efectivo: "+pesos(s.efectivo),"Transferencia: "+pesos(s.transferencia),...(s.otro?["Sin especificar: "+pesos(s.otro)]:[]),"Total vendido: "+pesos(s.efectivo+s.transferencia+s.otro),"Efectivo inicial: "+pesos(fondo),"Efectivo que debería haber: "+pesos(fondo+s.efectivo)];
+function resumen(){
+  const s=totales(),ab=caja.abierta;
+  $("resumen").textContent=ab?"Caja: "+pesos(s.efectivo+s.transferencia+s.otro)+" · efectivo "+pesos(s.efectivo)+" · transferencia "+pesos(s.transferencia):"Caja cerrada.";
+  $("cajaEstado").textContent=ab?"Caja abierta desde "+new Date(caja.desde).toLocaleString("es-AR"):"Caja cerrada";
+  $("cajaRes").replaceChildren(...(ab?lineas(s,caja.fondo).map(t=>el("div",t)):[]));
+  $("fondo").hidden=ab;$("cajaBtn").textContent=ab?"Cerrar caja":"Abrir caja";
+  $("cierres").replaceChildren(...[...caja.cierres].reverse().slice(0,60).map(c=>{
+    const b=el("div",null,"item");
+    b.append(el("b","Cierre "+new Date(c.hasta).toLocaleString("es-AR")),el("small","Abierta "+new Date(c.desde).toLocaleString("es-AR")),...lineas(c.s,c.fondo).map(t=>el("div",t)));
+    return b;
+  }));
+}
+$("cajaBtn").onclick=()=>{
+  if(caja.abierta){
+    if(!confirm("¿Cerrar la caja?"))return;
+    guardarCaja({...caja,abierta:false,cierres:[...caja.cierres,{desde:caja.desde,hasta:Date.now(),fondo:caja.fondo,s:totales()}]});
+  }else if(guardarCaja({...caja,abierta:true,desde:Date.now(),fondo:Math.max(0,+$("fondo").value||0)}))$("fondo").value="";
+};
 $("carrito").addEventListener("click",e=>{const pago=e.target.dataset.pago;if(pago)queue=queue.then(()=>cobrar(pago))});
 $("vaciar").onclick=()=>{cart={};drawCart()};
 async function log(c,p,tipo,cant,pago){
@@ -171,7 +217,7 @@ async function cancel(id){
   const m=M[id];if(!m||m.anulado||!P[m.c])return;
   const q=structuredClone(P[m.c]),n=Math.abs(m.cant);
   if(m.tipo=="ingreso"&&q.stock<n)return say("No se puede cancelar: el stock quedaría negativo.",true);
-  if(m.tipo=="venta"){const d=new Date(m.t).toLocaleDateString("sv");q.stock+=n;q.ventas[d]=Math.max(0,(q.ventas[d]||0)-n)}else q.stock-=n;
+  if(m.tipo=="venta"){const d=new Date(m.t).toLocaleDateString("sv");q.stock+=n;q.ventas[d]=Math.max(0,(q.ventas[d]||0)-n)}else if(m.tipo=="retiro")q.stock+=n;else q.stock-=n;
   if(await save(m.c,q)){
     await putMov(id,{...m,anulado:true});
     await log(m.c,q,"cancelación",-m.cant,m.pago);
@@ -181,21 +227,43 @@ async function cancel(id){
 const run=id=>queue=queue.then(()=>cancel(id));
 $("undo").onclick=()=>{last.forEach(run);$("undo").hidden=true};
 const sorted=()=>Object.entries(M).sort((a,b)=>b[1].t-a[1].t);
+const pesos=v=>"$"+v.toLocaleString("es-AR");
+function confirmar(texto,accion){
+  const b=el("button",texto);
+  b.onclick=()=>{if(b.dataset.ok){b.disabled=true;accion()}else{b.dataset.ok=1;b.textContent="Tocar de nuevo para confirmar"}};
+  return b;
+}
+const detalle=m=>(m.cant>0?"+":"")+m.cant+" · stock "+m.stock+(m.anulado?" · cancelado":"");
 function renderH(){
   resumen();
-  const f=$("filtro").value;
-  const rows=sorted().filter(([,m])=>!f||m.tipo==f||(f=="ajuste"&&m.tipo=="alta")).slice(0,200);
-  $("movs").replaceChildren(...rows.map(([id,m])=>{
-    const box=el("div",null,"item");
-    box.append(el("b",m.tipo[0].toUpperCase()+m.tipo.slice(1)+": "+m.nombre,m.anulado?"anul":""),el("small",new Date(m.t).toLocaleString("es-AR")+" · "+(m.cant>0?"+":"")+m.cant+" · stock "+m.stock+(m.pago?" · "+m.pago:"")+(m.anulado?" · cancelado":"")));
-    if((m.tipo=="venta"||m.tipo=="ingreso")&&!m.anulado){
-      const b=el("button","Cancelar "+m.tipo);
-      b.onclick=()=>{if(b.dataset.ok){b.disabled=true;run(id)}else{b.dataset.ok=1;b.textContent="Tocar de nuevo para confirmar"}};
-      box.append(b);
+  const f=$("filtro").value,grupos=new Map();
+  for(const[id,m]of sorted()){
+    if(f&&m.tipo!=f&&!(f=="ajuste"&&m.tipo=="alta"))continue;
+    const k=m.tipo=="venta"?"v"+m.t:id;
+    if(!grupos.has(k))grupos.set(k,[]);
+    grupos.get(k).push([id,m]);
+  }
+  $("movs").replaceChildren(...[...grupos.values()].slice(0,200).map(g=>{
+    const box=el("div",null,"item"),m0=g[0][1],fecha=new Date(m0.t).toLocaleString("es-AR");
+    if(m0.tipo=="venta"){
+      const vivos=g.filter(([,m])=>!m.anulado);
+      const total=(vivos.length?vivos:g).reduce((a,[,m])=>a-m.cant*m.precio,0);
+      box.append(el("b","Venta "+pesos(total)+(m0.pago?" · "+m0.pago:""),vivos.length?"":"anul"),el("small",fecha+(vivos.length?"":" · cancelada")));
+      for(const[id,m]of g){
+        const r=el("div",null,"linea");
+        r.append(el("span",-m.cant+" × "+m.nombre+" · "+pesos(-m.cant*m.precio),m.anulado?"anul":""));
+        if(!m.anulado&&g.length>1)r.append(confirmar("Quitar",()=>run(id)));
+        box.append(r);
+      }
+      if(vivos.length)box.append(confirmar(g.length>1?"Cancelar venta completa":"Cancelar venta",()=>vivos.forEach(([id])=>run(id))));
+    }else{
+      const[id,m]=g[0];
+      box.append(el("b",m.tipo[0].toUpperCase()+m.tipo.slice(1)+": "+m.nombre,m.anulado?"anul":""),el("small",fecha+" · "+detalle(m)+(m.pago?" · "+m.pago:"")));
+      if((m.tipo=="ingreso"||m.tipo=="retiro")&&!m.anulado)box.append(confirmar("Cancelar "+m.tipo,()=>run(id)));
     }
     return box;
   }));
-  if(!rows.length)$("movs").append(el("small","No hay movimientos para mostrar."));
+  if(!grupos.size)$("movs").append(el("small","No hay movimientos para mostrar."));
 }
 $("filtro").onchange=renderH;
 
@@ -272,43 +340,21 @@ $("cam").onclick=async()=>{
       const now=Date.now(),same=t==prev.c&&now-prev.t<2000;prev={c:t,t:now};if(!same)scan(t);
     });
     $("cam").textContent="Cerrar cámara";
-  }catch(e){scanner=null;say("La cámara en vivo no está disponible acá. Usá “Sacar foto del código”.",true)}
-};
-async function decode(f){
-  const img=await createImageBitmap(f);
-  const native="BarcodeDetector"in window?new BarcodeDetector({formats:["code_128"]}):null;
-  if(native){try{const r=await native.detect(img);if(r.length)return r[0].rawValue}catch(e){}}
-  const reader=make();
-  for(const rot of[0,1])for(const crop of[1,.6,.35])for(const size of[1200,800,500]){
-    const sw=img.width*crop,sh=img.height*crop,k=Math.min(1,size/Math.max(sw,sh));
-    const w=Math.round(sw*k),h=Math.round(sh*k),cv=document.createElement("canvas");
-    cv.width=(rot?h:w)+40;cv.height=(rot?w:h)+40;
-    const x=cv.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,cv.width,cv.height);
-    x.translate(cv.width/2,cv.height/2);if(rot)x.rotate(Math.PI/2);
-    x.drawImage(img,(img.width-sw)/2,(img.height-sh)/2,sw,sh,-w/2,-h/2,w,h);
-    const blob=await new Promise(r=>cv.toBlob(r,"image/png"));
-    try{return await reader.scanFile(new File([blob],"c.png",{type:"image/png"}),false)}catch(e){}
-  }
-  throw new Error("sin código");
-}
-$("foto").onchange=$("arch").onchange=async e=>{
-  const f=e.target.files[0];e.target.value="";if(!f)return;
-  await stopCam();say("Leyendo la foto…");
-  try{scan(await decode(f))}catch(x){say("No se leyó el código. Que ocupe el centro de la foto, con buena luz y sin reflejos.",true)}
+  }catch(e){scanner=null;say("La cámara en vivo no está disponible acá. Revisá el permiso o escribí el código a mano.",true)}
 };
 $("manual").onkeydown=e=>{if(e.key=="Enter"){scan(e.target.value);e.target.value=""}};
-$("modos").onclick=e=>{const m=e.target.dataset.m;if(!m)return;mode=m;for(const b of $("modos").children)b.setAttribute("aria-pressed",b.dataset.m==m)};
-function tab(t){stopCam();for(const[s,b]of[["vender","tScan"],["productos","tProd"],["hist","tHist"]]){$(s).hidden=s!=t;$(b).setAttribute("aria-pressed",s==t)}}
-$("tScan").onclick=()=>tab("vender");$("tProd").onclick=()=>tab("productos");$("tHist").onclick=()=>tab("hist");
+$("modos").onclick=e=>{const m=e.target.dataset.m;if(!m)return;mode=m;$("ajuste").hidden=true;for(const b of $("modos").children)b.setAttribute("aria-pressed",b.dataset.m==m)};
+function tab(t){stopCam();for(const[s,b]of[["caja","tCaja"],["vender","tScan"],["productos","tProd"],["hist","tHist"]]){$(s).hidden=s!=t;$(b).setAttribute("aria-pressed",s==t)}}
+$("tScan").onclick=()=>tab("vender");$("tProd").onclick=()=>tab("productos");$("tHist").onclick=()=>tab("hist");$("tCaja").onclick=()=>tab("caja");
 $("csvH").onclick=()=>{
   const cell=v=>{let s=String(v);if(/^[=+@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
   const rows=[["fecha","tipo","codigo","nombre","cantidad","precio","stock","cancelado","pago"],...sorted().map(([,m])=>[new Date(m.t).toLocaleString("es-AR"),m.tipo,m.c,m.nombre,m.cant,m.precio,m.stock,m.anulado?"sí":"",m.pago||""])];
   dl&&dl.save({filename:"movimientos-"+day()+".csv",data:"\ufeff"+rows.map(r=>r.map(cell).join(";")).join("\n")}).catch(()=>{});
 };
 
-function start(){ready=true;render();say("Listo para escanear.")}
+function start(){ready=true;render();say("Listo para escanear. (v4)")}
 function local(){try{P=JSON.parse(localStorage.getItem("stock128"))||{};M=JSON.parse(localStorage.getItem("stock128mov"))||{}}catch(e){}renderH();start()}
-$("bk").onclick=()=>dl&&dl.save({filename:"respaldo-stock-"+day()+".json",data:JSON.stringify({P,M})});
+$("bk").onclick=()=>dl&&dl.save({filename:"respaldo-stock-"+day()+".json",data:JSON.stringify({P,M,C:caja})});
 $("rs").onchange=async e=>{
   const f=e.target.files[0];e.target.value="";if(!f)return;
   try{
@@ -323,6 +369,7 @@ $("rs").onchange=async e=>{
     }else{const d=JSON.parse(t);if(!d.P||!d.M)throw 0;np=d.P;nm=d.M}
     if(!confirm("Se van a cargar los datos del archivo sobre los actuales. ¿Continuar?"))return;
     localStorage.setItem("stock128",JSON.stringify(np));localStorage.setItem("stock128mov",JSON.stringify(nm));
+    if(!f.name.toLowerCase().endsWith(".csv")){const c=JSON.parse(t).C;if(c)guardarCaja(c)}
     P=np;M=nm;render();renderH();alert("Datos cargados.");
   }catch(x){alert("No se pudo leer el archivo.")}
 };
