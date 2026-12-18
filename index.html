@@ -44,7 +44,7 @@ section{margin-top:14px;display:grid;gap:10px}
 
 <section id="vender">
 <div class="row" id="modos"><button data-m="venta" aria-pressed="true">Vender</button><button data-m="ingreso" aria-pressed="false">Ingresar stock</button><button data-m="consulta" aria-pressed="false">Consultar</button></div>
-<div id="msg" role="status">Cargando… (versión 7)</div>
+<div id="msg" role="status">Cargando… (versión 8)</div>
 <button class="pri" id="cam">Abrir cámara</button>
 <div id="reader"></div>
 <div class="item" id="ajuste" hidden>
@@ -92,8 +92,8 @@ section{margin-top:14px;display:grid;gap:10px}
 </section>
 </main>
 <script>
-addEventListener("error",e=>{const m=document.getElementById("msg");m.textContent="Error (v7): "+(e.message||"no se pudo cargar un archivo")+" · línea "+(e.lineno||"?");m.className="bad"});
-addEventListener("unhandledrejection",e=>{const m=document.getElementById("msg");m.textContent="Error (v7): "+e.reason;m.className="bad"});
+addEventListener("error",e=>{const m=document.getElementById("msg");m.textContent="Error (v8): "+(e.message||"no se pudo cargar un archivo")+" · línea "+(e.lineno||"?");m.className="bad"});
+addEventListener("unhandledrejection",e=>{const m=document.getElementById("msg");m.textContent="Error (v8): "+e.reason;m.className="bad"});
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.5/JsBarcode.all.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
@@ -219,7 +219,8 @@ async function log(c,p,tipo,cant,pago){
   return id;
 }
 async function cancel(id){
-  const m=M[id];if(!m||m.anulado||!P[m.c])return;
+  const m=M[id];if(!m||m.anulado)return;
+  if(!P[m.c])return say("No se puede cancelar: ese producto fue borrado.",true);
   const q=structuredClone(P[m.c]),n=Math.abs(m.cant);
   if(m.tipo=="ingreso"&&q.stock<n)return say("No se puede cancelar: el stock quedaría negativo.",true);
   if(m.tipo=="venta"){const d=new Date(m.t).toLocaleDateString("sv");q.stock+=n;q.ventas[d]=Math.max(0,(q.ventas[d]||0)-n)}else if(m.tipo=="retiro")q.stock+=n;else q.stock-=n;
@@ -287,7 +288,7 @@ function render(){
     try{JsBarcode(svg,c,{format:"CODE128",height:60,width:2,fontSize:16,margin:10})}catch(e){lab.append(el("div",c))}
     const b=el("button","Descargar etiqueta");b.hidden=!dl;b.onclick=()=>png(c,p,svg);
     const ed=el("button","Editar");ed.onclick=()=>{$("nom").value=p.nombre;$("cod").value=c;$("pre").value=p.precio;$("stk").value=p.stock;const o=p.promo||{};$("ptipo").value=o.tipo||"";$("pn").value=o.n||"";$("pp").value=o.precio??"";$("pbox").hidden=!o.tipo;$("alta").scrollIntoView()};
-    const row=el("div",null,"row");row.append(ed,b);
+    const row=el("div",null,"row");row.append(ed,b,confirmar("Borrar producto",()=>borrar(c)));
     const head=el("button",null,"head"),det=el("div",null,"det");
     head.append(el("b",p.nombre),el("span","Stock "+p.stock));
     head.onclick=()=>{box.classList.toggle("open")?abiertos.add(c):abiertos.delete(c)};
@@ -301,6 +302,12 @@ function render(){
 }
 
 const abiertos=new Set();
+function borrar(c){
+  const np={...P};delete np[c];
+  try{localStorage.setItem("stock128",JSON.stringify(np))}catch(e){return say("No se pudo borrar el producto.",true)}
+  P=np;abiertos.delete(c);if(cart[c]){delete cart[c]}drawCart();render();
+  say("Producto borrado. Sus movimientos siguen en el historial.");
+}
 $("ptipo").onchange=()=>{
   const t=$("ptipo").value;$("pbox").hidden=!t;
   $("pp").placeholder=t=="pack"?"Precio total del pack":"Precio por unidad";
@@ -372,7 +379,7 @@ $("csvH").onclick=()=>{
   dl&&dl.save({filename:"movimientos-"+day()+".csv",data:"\ufeff"+rows.map(r=>r.map(cell).join(";")).join("\n")}).catch(()=>{});
 };
 
-function start(){ready=true;render();say("Listo para escanear. (v7)")}
+function start(){ready=true;render();say("Listo para escanear. (v8)")}
 function local(){try{P=JSON.parse(localStorage.getItem("stock128"))||{};M=JSON.parse(localStorage.getItem("stock128mov"))||{}}catch(e){}renderH();start()}
 $("bk").onclick=()=>dl&&dl.save({filename:"respaldo-stock-"+day()+".json",data:JSON.stringify({P,M,C:caja})});
 $("rs").onchange=async e=>{
