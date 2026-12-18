@@ -3,21 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Stock 128</title>
+<title>Calculadora de precios</title>
 <meta name="claude:search" content="App de inventario con códigos de barras Code 128. Permite crear productos, generar etiquetas, escanearlas con la cámara o un lector y contar ventas y stock. Exporta a CSV.">
 <style>
-:root{--bg:#eef1f4;--card:#fff;--ink:#14213d;--mut:#586174;--line:#c9d0da;--acc:#1f5fd1;--on:#fff;--bad:#b3261e;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1521;--card:#19212f;--ink:#e8edf5;--mut:#9ba6ba;--line:#323d52;--acc:#7aa7ff;--on:#0b1324;--bad:#ff8a80;color-scheme:dark}}
-:root[data-theme=dark]{--bg:#0f1521;--card:#19212f;--ink:#e8edf5;--mut:#9ba6ba;--line:#323d52;--acc:#7aa7ff;--on:#0b1324;--bad:#ff8a80;color-scheme:dark}
+:root{--bg:#fdeff5;--card:#fff;--ink:#2a2230;--mut:#5d4d57;--line:#e9c3d3;--acc:#c2255c;--on:#fff;--g:#1f7a4d;--gon:#fff;--head:#1f7a4d;--bad:#b3261e;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1c1218;--card:#2a1b23;--ink:#f6e9ef;--mut:#c9b0bd;--line:#4b3140;--acc:#ff8fb8;--on:#3a0a1c;--g:#6fd9a0;--gon:#0b2a1a;--head:#6fd9a0;--bad:#ff8a80;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1c1218;--card:#2a1b23;--ink:#f6e9ef;--mut:#c9b0bd;--line:#4b3140;--acc:#ff8fb8;--on:#3a0a1c;--g:#6fd9a0;--gon:#0b2a1a;--head:#6fd9a0;--bad:#ff8a80;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
 main{max-width:600px;margin:auto;padding:14px}
-h1{font-size:1.5rem;margin:0 0 10px}
+h1{font-size:1.5rem;margin:0 0 10px;text-align:center;color:var(--head)}
 nav,.row{display:flex;gap:8px;flex-wrap:wrap}
 button,input,.file{font:inherit;padding:11px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 button,.file{cursor:pointer;text-align:center}
 nav button{flex:1}
-button[aria-pressed=true],.pri{background:var(--acc);color:var(--on);border-color:var(--acc)}
+.pri{background:var(--acc);color:var(--on);border-color:var(--acc)}
+button[aria-pressed=true]{background:var(--g);color:var(--gon);border-color:var(--g)}
+#logo{display:block;margin:0 auto 8px;max-width:70%;max-height:110px;object-fit:contain}
 input{width:100%;min-width:0}
 section{margin-top:14px;display:grid;gap:10px}
 [hidden]{display:none!important}
@@ -36,12 +38,13 @@ section{margin-top:14px;display:grid;gap:10px}
 </head>
 <body>
 <main>
-<h1>Stock 128</h1>
+<img id="logo" src="logo.png" alt="Logo" onerror="this.hidden=true">
+<h1>Calculadora de precios</h1>
 <nav><button id="tScan" aria-pressed="true">Escanear</button><button id="tProd" aria-pressed="false">Productos</button><button id="tHist" aria-pressed="false">Historial</button><button id="tCaja" aria-pressed="false">Caja</button></nav>
 
 <section id="vender">
 <div class="row" id="modos"><button data-m="venta" aria-pressed="true">Vender</button><button data-m="ingreso" aria-pressed="false">Ingresar stock</button><button data-m="consulta" aria-pressed="false">Consultar</button></div>
-<div id="msg" role="status">Cargando… (versión 4)</div>
+<div id="msg" role="status">Cargando… (versión 7)</div>
 <button class="pri" id="cam">Abrir cámara</button>
 <div id="reader"></div>
 <div class="item" id="ajuste" hidden>
@@ -65,6 +68,8 @@ section{margin-top:14px;display:grid;gap:10px}
 <input id="nom" placeholder="Nombre del producto">
 <input id="cod" placeholder="Código (vacío = automático)">
 <div class="row"><input id="pre" type="number" min="0" placeholder="Precio" style="flex:1;width:auto"><input id="stk" type="number" min="0" placeholder="Stock inicial" style="flex:1;width:auto"></div>
+<select id="ptipo" style="font:inherit;padding:11px"><option value="">Sin promo</option><option value="pack">Pack: N unidades por un precio TOTAL</option><option value="desde">Desde N unidades: nuevo precio POR UNIDAD</option></select>
+<div class="row" id="pbox" hidden><input id="pn" type="number" min="2" step="1" inputmode="numeric" placeholder="Cantidad N" style="flex:1;width:auto"><input id="pp" type="number" min="0" inputmode="decimal" placeholder="Precio promo" style="flex:1;width:auto"></div>
 <button class="pri" id="add">Guardar producto</button>
 <small>Si el código ya existe, se actualizan sus datos.</small>
 </div>
@@ -87,8 +92,8 @@ section{margin-top:14px;display:grid;gap:10px}
 </section>
 </main>
 <script>
-addEventListener("error",e=>{const m=document.getElementById("msg");m.textContent="Error (v4): "+(e.message||"no se pudo cargar un archivo")+" · línea "+(e.lineno||"?");m.className="bad"});
-addEventListener("unhandledrejection",e=>{const m=document.getElementById("msg");m.textContent="Error (v4): "+e.reason;m.className="bad"});
+addEventListener("error",e=>{const m=document.getElementById("msg");m.textContent="Error (v7): "+(e.message||"no se pudo cargar un archivo")+" · línea "+(e.lineno||"?");m.className="bad"});
+addEventListener("unhandledrejection",e=>{const m=document.getElementById("msg");m.textContent="Error (v7): "+e.reason;m.className="bad"});
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.5/JsBarcode.all.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
@@ -150,10 +155,10 @@ function drawCart(){
   try{localStorage.setItem("stock128cart",JSON.stringify(cart))}catch(e){}
   let total=0;
   const rows=Object.entries(cart).filter(([c])=>P[c]).map(([c,n])=>{
-    const p=P[c],r=el("div",null,"linea"),menos=el("button","−"),mas=el("button","+");total+=n*p.precio;
+    const p=P[c],r=el("div",null,"linea"),menos=el("button","−"),mas=el("button","+"),imp=importe(p,n);total+=imp;
     menos.setAttribute("aria-label","Quitar uno");mas.setAttribute("aria-label","Sumar uno");
     menos.onclick=()=>{if(--cart[c]<1)delete cart[c];drawCart()};mas.onclick=()=>add(c);
-    r.append(el("span",n+" × "+p.nombre+" · $"+(n*p.precio).toLocaleString("es-AR")),menos,mas);return r;
+    r.append(el("span",n+" × "+p.nombre+" · $"+imp.toLocaleString("es-AR")+(imp<n*p.precio?" (promo, ahorrás $"+(n*p.precio-imp).toLocaleString("es-AR")+")":"")),menos,mas);return r;
   });
   $("items").replaceChildren(...rows);$("total").textContent="Total: $"+total.toLocaleString("es-AR");
   $("carrito").hidden=!rows.length;
@@ -164,9 +169,9 @@ function cobrar(pago){
   for(const[c,n]of Object.entries(cart)){
     const p=np[c];if(!p)continue;
     if(n>p.stock)return say(p.nombre+": solo quedan "+p.stock+". Ajustá el carrito.",true);
-    p.stock-=n;p.ventas=p.ventas||{};p.ventas[d]=(p.ventas[d]||0)+n;total+=n*p.precio;
+    p.stock-=n;p.ventas=p.ventas||{};p.ventas[d]=(p.ventas[d]||0)+n;const imp=importe(p,n);total+=imp;
     const id=t+"-"+Math.random().toString(36).slice(2,7);ids.push(id);
-    nm[id]={t,c,nombre:p.nombre,precio:p.precio,tipo:"venta",cant:-n,stock:p.stock,pago,anulado:false};
+    nm[id]={t,c,nombre:p.nombre,precio:p.precio,importe:imp,tipo:"venta",cant:-n,stock:p.stock,pago,anulado:false};
   }
   if(!ids.length)return;
   const antes=localStorage.getItem("stock128");
@@ -184,7 +189,7 @@ function guardarCaja(c){
 }
 function totales(){
   const s={efectivo:0,transferencia:0,otro:0};
-  if(caja.abierta)for(const m of Object.values(M))if(m.tipo=="venta"&&!m.anulado&&m.t>=caja.desde)s[m.pago||"otro"]+=-m.cant*m.precio;
+  if(caja.abierta)for(const m of Object.values(M))if(m.tipo=="venta"&&!m.anulado&&m.t>=caja.desde)s[m.pago||"otro"]+=m.importe??-m.cant*m.precio;
   return s;
 }
 const lineas=(s,fondo)=>["Efectivo: "+pesos(s.efectivo),"Transferencia: "+pesos(s.transferencia),...(s.otro?["Sin especificar: "+pesos(s.otro)]:[]),"Total vendido: "+pesos(s.efectivo+s.transferencia+s.otro),"Efectivo inicial: "+pesos(fondo),"Efectivo que debería haber: "+pesos(fondo+s.efectivo)];
@@ -247,11 +252,11 @@ function renderH(){
     const box=el("div",null,"item"),m0=g[0][1],fecha=new Date(m0.t).toLocaleString("es-AR");
     if(m0.tipo=="venta"){
       const vivos=g.filter(([,m])=>!m.anulado);
-      const total=(vivos.length?vivos:g).reduce((a,[,m])=>a-m.cant*m.precio,0);
+      const total=(vivos.length?vivos:g).reduce((a,[,m])=>a+(m.importe??-m.cant*m.precio),0);
       box.append(el("b","Venta "+pesos(total)+(m0.pago?" · "+m0.pago:""),vivos.length?"":"anul"),el("small",fecha+(vivos.length?"":" · cancelada")));
       for(const[id,m]of g){
         const r=el("div",null,"linea");
-        r.append(el("span",-m.cant+" × "+m.nombre+" · "+pesos(-m.cant*m.precio),m.anulado?"anul":""));
+        r.append(el("span",-m.cant+" × "+m.nombre+" · "+pesos(m.importe??-m.cant*m.precio),m.anulado?"anul":""));
         if(!m.anulado&&g.length>1)r.append(confirmar("Quitar",()=>run(id)));
         box.append(r);
       }
@@ -281,13 +286,13 @@ function render(){
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");lab.append(svg);
     try{JsBarcode(svg,c,{format:"CODE128",height:60,width:2,fontSize:16,margin:10})}catch(e){lab.append(el("div",c))}
     const b=el("button","Descargar etiqueta");b.hidden=!dl;b.onclick=()=>png(c,p,svg);
-    const ed=el("button","Editar");ed.onclick=()=>{$("nom").value=p.nombre;$("cod").value=c;$("pre").value=p.precio;$("stk").value=p.stock;$("alta").scrollIntoView()};
+    const ed=el("button","Editar");ed.onclick=()=>{$("nom").value=p.nombre;$("cod").value=c;$("pre").value=p.precio;$("stk").value=p.stock;const o=p.promo||{};$("ptipo").value=o.tipo||"";$("pn").value=o.n||"";$("pp").value=o.precio??"";$("pbox").hidden=!o.tipo;$("alta").scrollIntoView()};
     const row=el("div",null,"row");row.append(ed,b);
     const head=el("button",null,"head"),det=el("div",null,"det");
     head.append(el("b",p.nombre),el("span","Stock "+p.stock));
     head.onclick=()=>{box.classList.toggle("open")?abiertos.add(c):abiertos.delete(c)};
     if(abiertos.has(c))box.classList.add("open");
-    det.append(el("small","Vendidos hoy "+hoy+" · total "+tot+" · $"+p.precio),lab,row);
+    det.append(el("small","Vendidos hoy "+hoy+" · total "+tot+" · $"+p.precio+(p.promo?" · promo "+promoTxt(p):"")),lab,row);
     box.append(head,el("small",c),det);
     return box;
   }));
@@ -296,6 +301,18 @@ function render(){
 }
 
 const abiertos=new Set();
+$("ptipo").onchange=()=>{
+  const t=$("ptipo").value;$("pbox").hidden=!t;
+  $("pp").placeholder=t=="pack"?"Precio total del pack":"Precio por unidad";
+  $("pn").placeholder=t=="pack"?"Unidades del pack (N)":"Desde cuántas unidades";
+};
+const importe=(p,n)=>{
+  const o=p.promo;
+  if(o&&o.tipo=="pack"&&n>=o.n)return Math.floor(n/o.n)*o.precio+(n%o.n)*p.precio;
+  if(o&&o.tipo=="desde"&&n>=o.n)return n*o.precio;
+  return n*p.precio;
+};
+const promoTxt=p=>!p.promo?"":p.promo.tipo=="pack"?p.promo.n+" por $"+p.promo.precio:"desde "+p.promo.n+" a $"+p.promo.precio+" c/u";
 $("q").oninput=()=>render();
 function png(c,p,svg){
   const img=new Image();
@@ -318,8 +335,11 @@ $("add").onclick=async()=>{
   if(!/^[A-Za-z0-9_-]{1,30}$/.test(c))return alertMsg("El código admite letras, números, - y _ (máx. 30).");
   const old=P[c]||{ventas:{}};
   const p={...old,nombre,precio:+$("pre").value||0,stock:$("stk").value===""?(old.stock||0):Math.max(0,Math.floor(+$("stk").value))};
+  const pt=$("ptipo").value,pn=Number($("pn").value),pp=Number($("pp").value);
+  if(pt&&(!Number.isInteger(pn)||pn<2||!($("pp").value!=="")||pp<0))return alertMsg("Promo: cantidad entera de 2 o más y un precio.");
+  if(pt)p.promo={tipo:pt,n:pn,precio:pp};else delete p.promo;
   const antes=P[c]?P[c].stock:null;
-  if(await save(c,p)){if(antes===null)await log(c,p,"alta",p.stock);else if(antes!==p.stock)await log(c,p,"ajuste",p.stock-antes);["nom","cod","pre","stk"].forEach(i=>$(i).value="");$("add").textContent="Guardado "+c;setTimeout(()=>$("add").textContent="Guardar producto",2000)}
+  if(await save(c,p)){if(antes===null)await log(c,p,"alta",p.stock);else if(antes!==p.stock)await log(c,p,"ajuste",p.stock-antes);["nom","cod","pre","stk","pn","pp"].forEach(i=>$(i).value="");$("ptipo").value="";$("pbox").hidden=true;$("add").textContent="Guardado "+c;setTimeout(()=>$("add").textContent="Guardar producto",2000)}
 };
 function alertMsg(t){$("add").textContent=t;setTimeout(()=>$("add").textContent="Guardar producto",3000)}
 
@@ -348,11 +368,11 @@ function tab(t){stopCam();for(const[s,b]of[["caja","tCaja"],["vender","tScan"],[
 $("tScan").onclick=()=>tab("vender");$("tProd").onclick=()=>tab("productos");$("tHist").onclick=()=>tab("hist");$("tCaja").onclick=()=>tab("caja");
 $("csvH").onclick=()=>{
   const cell=v=>{let s=String(v);if(/^[=+@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
-  const rows=[["fecha","tipo","codigo","nombre","cantidad","precio","stock","cancelado","pago"],...sorted().map(([,m])=>[new Date(m.t).toLocaleString("es-AR"),m.tipo,m.c,m.nombre,m.cant,m.precio,m.stock,m.anulado?"sí":"",m.pago||""])];
+  const rows=[["fecha","tipo","codigo","nombre","cantidad","precio","stock","cancelado","pago","importe"],...sorted().map(([,m])=>[new Date(m.t).toLocaleString("es-AR"),m.tipo,m.c,m.nombre,m.cant,m.precio,m.stock,m.anulado?"sí":"",m.pago||"",m.importe??""])];
   dl&&dl.save({filename:"movimientos-"+day()+".csv",data:"\ufeff"+rows.map(r=>r.map(cell).join(";")).join("\n")}).catch(()=>{});
 };
 
-function start(){ready=true;render();say("Listo para escanear. (v4)")}
+function start(){ready=true;render();say("Listo para escanear. (v7)")}
 function local(){try{P=JSON.parse(localStorage.getItem("stock128"))||{};M=JSON.parse(localStorage.getItem("stock128mov"))||{}}catch(e){}renderH();start()}
 $("bk").onclick=()=>dl&&dl.save({filename:"respaldo-stock-"+day()+".json",data:JSON.stringify({P,M,C:caja})});
 $("rs").onchange=async e=>{
@@ -374,7 +394,7 @@ $("rs").onchange=async e=>{
   }catch(x){alert("No se pudo leer el archivo.")}
 };
 (async()=>{
-  if(!window.claude){
+  if(!(window.claude&&typeof window.claude.use=="function")){
     dl={save:async({filename,data})=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data]));a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}};
     navigator.storage&&navigator.storage.persist&&navigator.storage.persist();
     return local();
